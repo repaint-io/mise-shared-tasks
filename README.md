@@ -17,6 +17,8 @@ In a project's `mise.toml`:
 ```toml
 [vars]
 release_branch = "main"
+# Optional, Maven projects only: extra arguments for the release build.
+# release_maven_args = "-Prun-its"
 
 [task_config]
 includes = ["git::https://github.com/repaint-io/mise-shared-tasks.git//tasks?ref=main"]

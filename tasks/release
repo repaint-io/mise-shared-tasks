@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Tag and publish a release to Maven Central (run via github-release)"
 #MISE hide=true
-#MISE env={RELEASE_BRANCH="{{vars.release_branch}}"}
+#MISE env={RELEASE_BRANCH="{{vars.release_branch}}", RELEASE_MAVEN_ARGS="{{vars.release_maven_args | default(value='')}}"}
 #USAGE arg "[mode]" help="semverbot bump mode passed as -m MODE" default="patch"
 set -euo pipefail
 
@@ -49,5 +49,9 @@ version="$(sbot get version)"
 # deployment validated but unpublished until it is published on central.sonatype.com.
 case "$tool" in
   bld) ./bld -Drelease.version="$version" clean compile test publish ;;
-  maven) mvn clean install deploy njord:publish ;;
+  maven)
+    # release_maven_args adds project-specific arguments, such as -Prun-its.
+    # shellcheck disable=SC2086
+    mvn clean install deploy njord:publish ${RELEASE_MAVEN_ARGS}
+    ;;
 esac
