@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+#MISE description="Release to Maven Central, then publish the GitHub release"
+#MISE env={RELEASE_BRANCH="{{vars.release_branch}}"}
+#USAGE arg "[mode]" help="semverbot bump mode passed as -m MODE" default="patch"
+set -euo pipefail
+
+lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
+# shellcheck source=SCRIPTDIR/../lib/vcs.sh
+source "$lib_dir/vcs.sh"
+# shellcheck source=SCRIPTDIR/../lib/build.sh
+source "$lib_dir/build.sh"
+
+tool="$(build_tool)"
+
+# Remember where the release branch was, so a failed or declined release can put it back.
+original_branch_commit="$(vcs_branch_commit "$RELEASE_BRANCH")"
+
+if ! RELEASE_VIA_GITHUB_RELEASE=1 mise run release "${usage_mode}"; then
+  vcs_reset_branch "$RELEASE_BRANCH" "$original_branch_commit"
+  echo "Release failed; moved $RELEASE_BRANCH back to its original commit." >&2
+  exit 1
+fi
+
+version="$(sbot get version)"
+
+echo "Review and publish the deployment at https://central.sonatype.com/publishing/deployments"
+if ! read -r -p "Are you happy with the Maven Central release? Deploy the GitHub release? [y/N] " answer </dev/tty; then
+  answer=""
+fi
+
+case "$answer" in
+  [yY] | [yY][eE][sS]) ;;
+  *)
+    git tag -d "v$version" || true
+    vcs_reset_branch "$RELEASE_BRANCH" "$original_branch_commit"
+    echo "Stopping before the GitHub release; removed local tag v$version and moved $RELEASE_BRANCH back." >&2
+    exit 1
+    ;;
+esac
+
+# Push the release branch and tag so GitHub has both before the GitHub
+# release is created; otherwise GitHub creates the tag at the branch's old tip.
+vcs_push_branch "$RELEASE_BRANCH"
+git push origin "v$version"
+
+case "$tool" in
+  bld)
+    export JRELEASER_GITHUB_TOKEN="${JRELEASER_GITHUB_TOKEN:-$(gh auth token)}"
+    JRELEASER_PROJECT_VERSION="$version" jreleaser release
+    ;;
+  maven) mvn njord:publish -Dnjord.publisher=jreleaser ;;
+esac
